@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>¡Invitación Especial! 💖</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Nunito', 'sans-serif'],
+                    },
+                    animation: {
+                        'bounce-slow': 'bounce 3s infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #fdf2f8;
+            background-image: radial-gradient(#fbcfe8 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* Custom scrollbar for admin table */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #f43f5e; 
+            border-radius: 4px;
+        }
+    </style>
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+    <div id="root" class="w-full max-w-md"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // Firebase Initialization Helper
+        async function initFirebase() {
+            const { initializeApp } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js");
+            const { getAuth, signInAnonymously, signInWithCustomToken } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js");
+            const { getFirestore, collection, addDoc, getDocs } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'cita-pepi-app';
+            const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+
+            let app, auth, db;
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined') {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase init error:", error);
+                // Return nulls if firebase fails so app can still run locally in memory
+                return { db: null, collection: null, addDoc: null, getDocs: null, appId };
+            }
+
+            return { db, collection, addDoc, getDocs, appId };
+        }
+
+        // Helper to format date nicely (DD/MM/YYYY)
+        const formatDate = (dateString) => {
+            if (!dateString) return '';
+            const [year, month, day] = dateString.split('-');
+            return `${day}/${month}/${year}`;
+        };
+
+        const AdminPanel = () => {
+            const [responses, setResponses] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [error, setError] = useState(null);
+
+            useEffect(() => {
+                const fetchResponses = async () => {
+                    try {
+                        const { db, collection, getDocs, appId } = await initFirebase();
+                        if (!db) {
+                            setError("Error conectando a la base de datos.");
+                            setLoading(false);
+                            return;
+                        }
+
+                        const responsesRef = collection(db, 'artifacts', appId, 'public', 'data', 'date_responses');
+                        const querySnapshot = await getDocs(responsesRef);
+                        
+                        const data = [];
+                        querySnapshot.forEach((doc) => {
+                            data.push({ id: doc.id, ...doc.data() });
+                        });
+                        
+                        // Sort by date (newest first) in memory (Rule 2)
+                        data.sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+                        setResponses(data);
+                    } catch (err) {
+                        console.error(err);
+                        setError("Hubo un problema al cargar los datos.");
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+                fetchResponses();
+            }, []);
+
+            const exportToCSV = () => {
+                const headers = ['Fecha Elegida', 'Lugar', 'Comida', 'Fecha de Respuesta'];
+                const rows = responses.map(r => [
+                    formatDate(r.date),
+                    r.venue === 'afuera' ? 'Afuera' : 'En Casa',
+                    r.food,
+                    new Date(r.submittedAt).toLocaleString('es-AR')
+                ]);
+
+                let csvContent = "data:text/csv;charset=utf-8," 
+                    + headers.join(",") + "\n" 
+                    + rows.map(e => e.join(",")).join("\n");
+                
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", "respuestas_cita_pepi.csv");
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            return (
+                <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-xl p-6 sm:p-8 w-full max-w-2xl mx-auto border-2 border-rose-100">
+                    <h2 className="text-2xl font-bold text-rose-600 mb-6 flex items-center gap-2">
+                        <span>🕵️‍♂️</span> Panel de Control Secreto
+                    </h2>
+                    
+                    {loading ? (
+                        <p className="text-center text-gray-500 my-8">Cargando respuestas...</p>
+                    ) : error ? (
+                        <p className="text-center text-red-500 my-8">{error}</p>
+                    ) : responses.length === 0 ? (
+                        <div className="text-center my-8">
+                            <p className="text-gray-500 mb-4">Pepi todavía no completó ninguna invitación.</p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse mb-6">
+                                <thead>
+                                    <tr className="bg-rose-50 text-rose-800">
+                                        <th className="p-3 border-b-2 border-rose-200 rounded-tl-xl">Fecha de Cita</th>
+                                        <th className="p-3 border-b-2 border-rose-200">Lugar</th>
+                                        <th className="p-3 border-b-2 border-rose-200">Comida</th>
+                                        <th className="p-3 border-b-2 border-rose-200 rounded-tr-xl">Enviado el</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {responses.map((r, i) => (
+                                        <tr key={r.id} className="hover:bg-rose-50/50 transition-colors">
+                                            <td className="p-3 border-b border-rose-100 font-semibold">{formatDate(r.date)}</td>
+                                            <td className="p-3 border-b border-rose-100 capitalize">{r.venue === 'afuera' ? 'Afuera 🏙️' : 'En Casa 🏡'}</td>
+                                            <td className="p-3 border-b border-rose-100">{r.food}</td>
+                                            <td className="p-3 border-b border-rose-100 text-sm text-gray-500">
+                                                {new Date(r.submittedAt).toLocaleDateString('es-AR')}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                            
+                            <button 
+                                onClick={exportToCSV}
+                                className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-6 rounded-xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                            >
+                                <span>📊</span> Descargar para Excel (CSV)
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [isAdmin, setIsAdmin] = useState(false);
+            const [step, setStep] = useState(1);
+            const [secretClicks, setSecretClicks] = useState(0);
+            
+            // Form State
+            const [date, setDate] = useState('');
+            const [venue, setVenue] = useState(null); // 'afuera' | 'en_casa'
+            const [food, setFood] = useState('');
+            const [customFoodInput, setCustomFoodInput] = useState('');
+            
+            const [isSubmitting, setIsSubmitting] = useState(false);
+            const [error, setError] = useState('');
+
+            // Check if admin URL
+            useEffect(() => {
+                const params = new URLSearchParams(window.location.search);
+                if (params.get('admin') === 'true') {
+                    setIsAdmin(true);
+                }
+            }, []);
+
+            // Handle Final Submission
+            const handleFinish = async (selectedFood) => {
+                setFood(selectedFood);
+                setIsSubmitting(true);
+                setError('');
+
+                try {
+                    const { db, collection, addDoc, appId } = await initFirebase();
+                    
+                    if (db) {
+                        const responsesRef = collection(db, 'artifacts', appId, 'public', 'data', 'date_responses');
+                        await addDoc(responsesRef, {
+                            date: date,
+                            venue: venue,
+                            food: selectedFood,
+                            submittedAt: new Date().toISOString()
+                        });
+                    }
+                    setStep(4); // Success Step
+                } catch (err) {
+                    console.error("Error saving:", err);
+                    setError("Uy, hubo un problemita guardando tu respuesta. ¡Avisale a tu novio!");
+                } finally {
+                    setIsSubmitting(false);
+                }
+            };
+
+            // Main Admin Router
+            if (isAdmin) {
+                return <AdminPanel />;
+            }
+
+            const handleSecretClick = () => {
+                const newClicks = secretClicks + 1;
+                setSecretClicks(newClicks);
+                if (newClicks >= 5) {
+                    setIsAdmin(true);
+                }
+            };
+
+            const renderStep1 = () => (
+                <div className="animate-[fadeIn_0.5s_ease-out]">
+                    <div 
+                        onClick={handleSecretClick}
+                        className="flex justify-center mb-4 text-5xl animate-bounce-slow cursor-pointer select-none"
+                        title="🤫"
+                    >💌</div>
+                    <h1 className="text-3xl font-extrabold text-rose-600 mb-2 text-center">¡Hola Pepi!</h1>
+                    <p className="text-gray-700 text-center mb-6 text-lg">Tengo muchas ganas de invitarte a comer. <br/>¿Qué día podés?</p>
+                    
+                    <div className="mb-6">
+                        <input 
+                            type="date" 
+                            value={date}
+                            onChange={(e) => setDate(e.target.value)}
+                            min={new Date().toISOString().split('T')[0]} // Can't pick past dates
+                            className="w-full p-4 rounded-2xl border-2 border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none transition-all text-gray-700 font-semibold text-center text-lg"
+                        />
+                    </div>
+                    
+                    <button 
+                        onClick={() => setStep(2)}
+                        disabled={!date}
+                        className={`w-full py-4 rounded-2xl font-bold text-lg transition-all shadow-lg ${
+                            date 
+                            ? 'bg-rose-500 hover:bg-rose-600 text-white hover:shadow-rose-300/50 hover:-translate-y-1' 
+                            : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
+                        }`}
+                    >
+                        Siguiente paso ➡️
+                    </button>
+                </div>
+            );
+
+            const renderStep2 = () => (
+                <div className="animate-[fadeIn_0.5s_ease-out]">
+                    <div className="flex justify-center mb-4 text-5xl">📅</div>
+                    <h2 className="text-2xl font-extrabold text-rose-600 mb-2 text-center">¡Genial el {formatDate(date)}!</h2>
+                    <p className="text-gray-700 text-center mb-8 text-lg">Ahora contame... ¿Qué plan preferís?</p>
+                    
+                    <div className="grid grid-cols-1 gap-4">
+                        <button 
+                            onClick={() => { setVenue('afuera'); setStep(3); }}
+                            className="group relative overflow-hidden bg-white border-2 border-rose-200 hover:border-rose-400 p-6 rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300"
+                        >
+                            <div className="absolute inset-0 bg-rose-50 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <div className="relative flex items-center justify-center gap-4">
+                                <span className="text-4xl">🏙️</span>
+                                <span className="text-xl font-bold text-gray-800">Comer afuera</span>
+                            </div>
+                        </button>
+
+                        <button 
+                            onClick={() => { setVenue('en_casa'); setStep(3); }}
+                            className="group relative overflow-hidden bg-white border-2 border-rose-200 hover:border-rose-400 p-6 rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300"
+                        >
+                            <div className="absolute inset-0 bg-rose-50 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <div className="relative flex items-center justify-center gap-4">
+                                <span className="text-4xl">🏡</span>
+                                <span className="text-xl font-bold text-gray-800">Comer en casita</span>
+                            </div>
+                        </button>
+                    </div>
+                    
+                    <button onClick={() => setStep(1)} className="mt-6 text-rose-400 hover:text-rose-600 font-semibold w-full text-center">
+                        ← Cambiar fecha
+                    </button>
+                </div>
+            );
+
+            const renderStep3 = () => {
+                const afueraOptions = [
+                    { name: 'Pizza', icon: '🍕' },
+                    { name: 'Hamburguesas', icon: '🍔' },
+                    { name: 'Bodegón', icon: '🍷' },
+                    { name: 'Pastas', icon: '🍝' },
+                    { name: 'Sushi', icon: '🍣' },
+                    { name: 'Otro distinto', icon: '🤔' },
+                ];
+
+                if (venue === 'afuera') {
+                    return (
+                        <div className="animate-[fadeIn_0.5s_ease-out]">
+                            <h2 className="text-2xl font-extrabold text-rose-600 mb-6 text-center">¿Qué tenés ganas de comer? 🍽️</h2>
+                            <div className="grid grid-cols-2 gap-3 mb-6">
+                                {afueraOptions.map(opt => (
+                                    <button 
+                                        key={opt.name}
+                                        onClick={() => handleFinish(opt.name)}
+                                        disabled={isSubmitting}
+                                        className="bg-white border-2 border-rose-100 hover:border-rose-400 hover:bg-rose-50 p-4 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col items-center gap-2 group disabled:opacity-50"
+                                    >
+                                        <span className="text-3xl group-hover:scale-110 transition-transform">{opt.icon}</span>
+                                        <span className="font-bold text-gray-700 text-sm">{opt.name}</span>
+                                    </button>
+                                ))}
+                            </div>
+                            {error && <p className="text-red-500 text-center mb-4 text-sm">{error}</p>}
+                            <button onClick={() => setStep(2)} className="text-rose-400 hover:text-rose-600 font-semibold w-full text-center" disabled={isSubmitting}>
+                                ← Volver
+                            </button>
+                        </div>
+                    );
+                }
+
+                // If venue === 'en_casa'
+                return (
+                    <div className="animate-[fadeIn_0.5s_ease-out]">
+                        <h2 className="text-2xl font-extrabold text-rose-600 mb-6 text-center">¿Qué comemos en casita? 🏡</h2>
+                        
+                        <button 
+                            onClick={() => handleFinish('Cualquier cosa (Lo que pinte)')}
+                            disabled={isSubmitting}
+                            className="w-full bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold py-4 px-6 rounded-2xl mb-6 transition-colors shadow-sm flex items-center justify-center gap-3 text-lg disabled:opacity-50"
+                        >
+                            <span>🤷‍♀️</span> ¡Cualquier cosa me viene bien!
+                        </button>
+
+                        <div className="relative flex items-center py-4">
+                            <div className="flex-grow border-t border-gray-200"></div>
+                            <span className="flex-shrink-0 mx-4 text-gray-400 font-medium">O decime exactamente qué</span>
+                            <div className="flex-grow border-t border-gray-200"></div>
+                        </div>
+
+                        <div className="mt-2 space-y-4">
+                            <textarea 
+                                value={customFoodInput}
+                                onChange={(e) => setCustomFoodInput(e.target.value)}
+                                placeholder="Ej: Milanesas con puré, o pidamos empanadas..."
+                                className="w-full p-4 rounded-2xl border-2 border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none transition-all text-gray-700 resize-none h-24"
+                            ></textarea>
+                            
+                            <button 
+                                onClick={() => handleFinish(customFoodInput)}
+                                disabled={!customFoodInput.trim() || isSubmitting}
+                                className={`w-full py-4 rounded-2xl font-bold text-lg transition-all shadow-md ${
+                                    customFoodInput.trim() && !isSubmitting
+                                    ? 'bg-rose-500 hover:bg-rose-600 text-white hover:shadow-rose-300/50 hover:-translate-y-1' 
+                                    : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
+                                }`}
+                            >
+                                {isSubmitting ? 'Guardando...' : '¡Quiero esto! ✨'}
+                            </button>
+                        </div>
+
+                        {error && <p className="text-red-500 text-center mt-4 text-sm">{error}</p>}
+
+                        <button onClick={() => setStep(2)} className="mt-6 text-rose-400 hover:text-rose-600 font-semibold w-full text-center" disabled={isSubmitting}>
+                            ← Volver
+                        </button>
+                    </div>
+                );
+            };
+
+            const renderStep4 = () => (
+                <div className="animate-[fadeIn_0.8s_ease-out] text-center py-8">
+                    <div className="text-6xl mb-6 animate-bounce">💖</div>
+                    <h2 className="text-3xl font-extrabold text-rose-600 mb-4">¡Cita Confirmada!</h2>
+                    
+                    <div className="bg-rose-50 p-6 rounded-2xl mb-8 border border-rose-100 inline-block text-left shadow-inner">
+                        <p className="text-gray-700 mb-2 text-lg">
+                            <span className="font-bold text-rose-500">📅 Fecha:</span> {formatDate(date)}
+                        </p>
+                        <p className="text-gray-700 mb-2 text-lg">
+                            <span className="font-bold text-rose-500">📍 Lugar:</span> {venue === 'afuera' ? 'Afuera' : 'En casita'}
+                        </p>
+                        <p className="text-gray-700 text-lg">
+                            <span className="font-bold text-rose-500">🍕 Comida:</span> {food}
+                        </p>
+                    </div>
+
+                    <p className="text-xl text-gray-800 font-bold mb-2">¡Nos vemos ese día!</p>
+                    <p className="text-rose-500 font-extrabold text-2xl">¡Te amo! 🥰</p>
+                </div>
+            );
+
+            // Container Wrapper
+            return (
+                <div className="bg-white/90 backdrop-blur-md rounded-[2rem] shadow-2xl p-6 sm:p-10 w-full border-2 border-white relative overflow-hidden">
+                    {/* Decorative background elements */}
+                    <div className="absolute top-[-2rem] left-[-2rem] w-24 h-24 bg-rose-200 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-pulse"></div>
+                    <div className="absolute bottom-[-2rem] right-[-2rem] w-32 h-32 bg-pink-200 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-pulse" style={{animationDelay: '1s'}}></div>
+                    
+                    <div className="relative z-10">
+                        <style>{`
+                            @keyframes fadeIn {
+                                from { opacity: 0; transform: translateY(10px); }
+                                to { opacity: 1; transform: translateY(0); }
+                            }
+                        `}</style>
+                        
+                        {step === 1 && renderStep1()}
+                        {step === 2 && renderStep2()}
+                        {step === 3 && renderStep3()}
+                        {step === 4 && renderStep4()}
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
